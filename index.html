@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Refinery Cost Approvals</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%23A30034%27/%3E%3Cpath d=%27M9 16.5l4.5 4.5L23 11.5%27 stroke=%27%23fff%27 stroke-width=%273.2%27 fill=%27none%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
+<meta name="referrer" content="no-referrer">
+<meta charset="utf-8">
+<style>
+:root{--red:#A30034;--ink:#1A1A1A;--body:#333;--muted:#666;--line:#DDD9DA;--wash:#F6F3F4;--ok:#1E6B45;--okbg:#E6F2EC;--warn:#8A5A00;--warnbg:#FBF1DC;--badbg:#F8E4EA}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#fff;color:var(--body);font:16px/1.45 Arial,Helvetica,sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:0 18px 60px}
+header{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;align-items:baseline;padding:20px 0 12px;border-bottom:2px solid var(--red);margin-bottom:22px}
+.mark{font-size:20px;color:var(--ink)}.mark i{font-weight:400}.mark span{color:var(--red);font-weight:700;margin-left:8px}
+.me{font-size:13px;color:var(--muted)}
+h1{font-size:22px;color:var(--ink);margin:0 0 6px}
+h2{font-size:15px;color:var(--red);margin:32px 0 10px}
+p.lede{color:var(--muted);margin:0 0 20px}
+form,.panel{display:grid;gap:15px}
+.panel{border:1px solid var(--line);padding:16px;margin:18px 0}
+label{display:grid;gap:5px;font-size:14px;font-weight:700;color:var(--ink)}
+label small{font-weight:400;color:var(--muted)}
+input[type=text],input[type=number],select,textarea{width:100%;padding:11px;border:1px solid #BDB8BA;border-radius:4px;font:16px Arial,sans-serif;color:var(--ink);background:#fff}
+input[type=file]{font:15px Arial,sans-serif;padding:8px 0}
+textarea{min-height:70px;resize:vertical}
+label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;color:var(--body)}
+label.check input{margin-top:4px;width:18px;height:18px;flex:none}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:15px}
+button,a.btn{font:700 16px Arial,sans-serif;padding:13px 20px;border-radius:4px;border:1px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer;text-decoration:none;display:inline-block}
+button.primary{background:var(--red);border-color:var(--red);color:#fff}
+button.quiet{border-color:var(--line);color:var(--muted);font-weight:400}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.slip{border:1px solid var(--line);border-left:4px solid var(--red);background:var(--wash);padding:14px 16px}
+.slip b.big{display:block;font-size:24px;color:var(--ink)}
+.slip ul{margin:8px 0 0;padding-left:18px;font-size:14px}
+.slip .signs{font-weight:700;color:var(--ink);margin-top:6px}
+.err{color:var(--red);font-weight:700;min-height:1.2em}
+.note{padding:12px 14px;border-left:4px solid var(--warn);background:var(--warnbg);color:var(--ink);margin-bottom:18px}
+.note.ok{border-color:var(--ok);background:var(--okbg)}
+.note.bad{border-color:var(--red);background:var(--badbg)}
+.q{border-left:4px solid var(--red);background:var(--wash);padding:12px 14px}
+dl{display:grid;grid-template-columns:140px minmax(0,1fr);gap:6px 14px;margin:0 0 16px}
+dt{color:var(--muted);font-size:14px}dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+dd.hist{font-size:14px;white-space:pre-line}
+@media(max-width:480px){dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
+.pill{display:inline-block;padding:2px 10px;border-radius:10px;font-size:12px;font-weight:700;white-space:nowrap}
+.pill.w{background:var(--warnbg);color:var(--warn)}.pill.a{background:var(--okbg);color:var(--ok)}.pill.d{background:var(--badbg);color:var(--red)}.pill.g{background:#EEE;color:var(--muted)}
+.list{border-top:1px solid var(--line)}
+.list a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:12px 2px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.list a:hover{background:var(--wash)}
+.list .s{font-size:13px;color:var(--muted);grid-column:1/-1}
+.list .amt{font-weight:700}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div class="mark"><i>THE</i> <b>REFINERY</b><span>Cost approvals</span></div><div class="me" id="me"></div></header>
+  <div id="app"></div>
+</div>
+<script>
+/* The Refinery cost approvals: the page the email buttons open.
+   It talks to the Apps Script web app without sending any Google sign-in, so it works for
+   people signed in to several Google accounts. */
+var API = "https://script.google.com/macros/s/AKfycbyv1unuHIJi5UPJS2iZOW4IryTIIUuD9r2qQaU8Qj5USB3lEgGJE9h2w_dg5l2ZX5NzDg/exec";
+
+function start(BOOT){
+"use strict";
+var app = document.getElementById("app");
+var MAX_MB = 10;
+function h(tag, a){
+  var e = document.createElement(tag), k;
+  if (a) for (k in a){ var v = a[k]; if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+    else if (k.slice(0,2) === "on") e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v); }
+  Array.prototype.slice.call(arguments, 2).forEach(function add(c){
+    if (c == null || c === false) return; if (Array.isArray(c)) return c.forEach(add);
+    e.appendChild(c.nodeType ? c : document.createTextNode(String(c))); });
+  return e;
+}
+function R(n){ return "R" + Number(n).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function home(){ return BOOT.url || "?"; }
+function link(ref){ return (BOOT.url || "") + "?ref=" + encodeURIComponent(ref); }
+function nameOf(e){ return BOOT.names[e] || e; }
+function pill(s){ return h("span", {class:"pill " + (s === "Approved" ? "a" : s === "Declined" ? "d" : s === "Withdrawn" ? "g" : "w"), text:s}); }
+function clean(msg){ return String(msg && msg.message || msg).replace(/^(Exception|Error):\s*/, ""); }
+function waitText(r){ return r.waitingOn.join(r.needsBoth ? " and " : " or "); }
+
+/** Reads an optional PDF from a file input. cb(null) when no file was chosen. */
+function readPdf(input, cb, fail){
+  var file = input.files && input.files[0];
+  if (!file) return cb(null);
+  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return fail("The supplier quote must be a PDF.");
+  if (file.size > MAX_MB * 1024 * 1024) return fail("The quote PDF is too big. Keep it under " + MAX_MB + " MB.");
+  var fr = new FileReader();
+  fr.onerror = function(){ fail("Couldn't read that PDF. Try again."); };
+  fr.onload = function(){ cb({ name: file.name, type: file.type, data: String(fr.result).split(",")[1] }); };
+  fr.readAsDataURL(file);
+}
+
+document.getElementById("me").textContent = BOOT.me ? "Signed in as " + BOOT.myName : (BOOT.act ? BOOT.myName : "");
+
+/* ---------- one request: details and actions ---------- */
+/** Sends an action with this person's private link key. */
+function doAction(action, ref, text, file, ok, bad){
+  fetch(API, { method:"POST", credentials:"omit", headers:{"Content-Type":"text/plain;charset=utf-8"},
+    body: JSON.stringify({ t: BOOT.act.t, action: action, text: text || "", file: file || null }) })
+    .then(function(res){ return res.json(); })
+    .then(function(res){ if (res.ok) ok(res.view); else bad(res.error); })
+    .catch(function(){ bad("Couldn't reach the approvals system. Check your connection and try again."); });
+}
+
+function details(r){
+  var dl = h("dl"), add = function(k, v, cls){ if (!v) return; dl.appendChild(h("dt", {text:k})); dl.appendChild(h("dd", cls ? {class:cls} : null, v)); };
+  add("Reference", r.ref);
+  add("Requested by", r.by + ", " + r.submitted);
+  add("For", r.what);
+  add("Job / cost centre", r.job);
+  add("Department", [r.department, r.office].filter(String).join(", "));
+  add("Type", r.type);
+  add("Budget", r.budget);
+  add("Payment terms", r.terms);
+  add("Supplier quote", /^https:\/\/\S+$/.test(r.quote) ? h("a", {href:r.quote, target:"_blank", rel:"noopener", text:"Open quote (PDF)"}) : "None attached");
+  if (r.emergency) add("Emergency", "Yes. A director approved by phone first.");
+  add("Why this route", r.why);
+  add("HOD sign-off", r.hodSign);
+  if (r.dirSigns.length) add("Director sign-off", r.dirSigns.join("; "));
+  if (r.waitingOn.length) add("Waiting on", waitText(r));
+  if (r.reason) add("Decline reason", r.reason);
+  if (r.history.length) add("History", r.history.join("\n"), "hist");
+  return dl;
+}
+
+function showReview(r, flash){
+  app.textContent = "";
+  var focus = BOOT.act && !flash ? BOOT.act["do"] : "";
+  if (flash) app.appendChild(h("div", {class:"note " + flash[0], text:flash[1]}));
+  app.appendChild(h("h1", null, r.supplier + " ", pill(r.status)));
+  app.appendChild(h("p", {class:"lede", text:r.total + " excl VAT"}));
+  if (r.question) app.appendChild(h("div", {class:"q"}, h("b", {text:"Question from " + r.askedBy}), h("br"), r.question));
+  if (r.canSign) app.appendChild(signPanel(r, focus));
+  if (r.canReply) app.appendChild(replyPanel(r, focus === "reply"));
+  if (BOOT.act && !flash && !r.canSign && !r.canReply && !r.canWithdraw)
+    app.appendChild(h("div", {class:"note", text:"This request is " + r.status.toLowerCase() + ". There's nothing for you to do on it right now."}));
+  app.appendChild(details(r));
+  if (r.canWithdraw) app.appendChild(withdrawPanel(r, focus === "withdraw"));
+  if (!BOOT.act) app.appendChild(h("div", {class:"actions"}, h("a", {class:"btn", href:home(), text:"Back to cost approvals"})));
+}
+
+function signPanel(r, focus){
+  var note = h("textarea", {id:"note", maxlength:"1000", rows:"2",
+    placeholder: focus === "decline" ? "Why are you declining?" : focus === "info" ? "What do you need to know?" : "Optional note"});
+  var err = h("div", {class:"err", role:"alert"});
+  var btns = [];
+  var go = function(decision){
+    return function(){
+      err.textContent = "";
+      if (decision === "decline" && !note.value.trim()){ err.textContent = "Add a short reason before you decline."; note.focus(); return; }
+      if (decision === "info" && !note.value.trim()){ err.textContent = "Write your question in the box first."; note.focus(); return; }
+      btns.forEach(function(b){ b.disabled = true; });
+      doAction(decision, r.ref, note.value, null, function(fresh){
+        var msg = decision === "approve"
+          ? ["ok", fresh.status === "Approved" ? "Approved. Accounts and " + fresh.by + " have been emailed." : "Your approval is recorded. It now goes to " + waitText(fresh) + "."]
+          : decision === "info" ? ["ok", "Your question has been sent to " + fresh.by + ". Their answer will come back to you by email."]
+          : ["bad", "Declined. " + fresh.by + " has been emailed your reason."];
+        showReview(fresh, msg);
+      }, function(e){ err.textContent = clean(e); btns.forEach(function(b){ b.disabled = false; }); });
+    };
+  };
+  btns = [
+    h("button", {class: focus === "decline" || focus === "info" ? "" : "primary", type:"button", onclick:go("approve")}, "Approve"),
+    h("button", {class: focus === "decline" ? "primary" : "", type:"button", onclick:go("decline")}, "Decline"),
+    h("button", {class: focus === "info" ? "primary" : "", type:"button", onclick:go("info")}, "Need more info")
+  ];
+  var panel = h("div", {class:"panel"},
+    h("label", null, focus === "decline" ? "Reason for declining" : focus === "info" ? "Your question" : "Note, reason or question ",
+      focus ? null : h("small", {text:"Optional to approve. Needed to decline or ask for more info."}), note),
+    err, h("div", {class:"actions"}, btns));
+  if (focus === "approve") setTimeout(function(){ app.insertBefore(h("div", {class:"note", text:"Recording your approval…"}), app.firstChild); go("approve")(); }, 0);
+  if (focus === "decline" || focus === "info") setTimeout(function(){ note.focus(); }, 0);
+  return panel;
+}
+
+function replyPanel(r, focusIt){
+  var answer = h("textarea", {id:"answer", maxlength:"1000", rows:"3", placeholder:"Your answer"});
+  var file = h("input", {type:"file", accept:"application/pdf,.pdf"});
+  var err = h("div", {class:"err", role:"alert"});
+  var send = h("button", {class:"primary", type:"button", onclick:function(){
+    err.textContent = "";
+    if (!answer.value.trim() && !(file.files && file.files[0])){ err.textContent = "Write your answer or attach the quote."; answer.focus(); return; }
+    send.disabled = true; send.textContent = "Sending…";
+    var fail = function(m){ err.textContent = m; send.disabled = false; send.textContent = "Send answer"; };
+    readPdf(file, function(pdf){
+      doAction("reply", r.ref, answer.value, pdf, function(fresh){
+        showReview(fresh, ["ok", "Your answer has been sent to " + waitText(fresh) + "."]);
+      }, function(e){ fail(clean(e)); });
+    }, fail);
+  }}, "Send answer");
+  if (focusIt) setTimeout(function(){ answer.focus(); }, 0);
+  return h("div", {class:"panel"},
+    h("label", null, "Your answer", answer),
+    h("label", null, "Supplier quote ", h("small", {text:"Optional. Attach it as a PDF if they asked for it."}), file),
+    err, h("div", {class:"actions"}, send));
+}
+
+function withdrawPanel(r, armedNow){
+  var err = h("div", {class:"err", role:"alert"});
+  var armed = !!armedNow;
+  var b = h("button", {class: armed ? "primary" : "quiet", type:"button", onclick:function(){
+    if (!armed){ armed = true; b.className = "primary"; b.textContent = "Yes, withdraw this request"; return; }
+    b.disabled = true;
+    doAction("withdraw", r.ref, "", null, function(fresh){
+      showReview(fresh, ["ok", "Withdrawn. The approvers have been told they don't need to do anything."]);
+    }, function(e){ err.textContent = clean(e); b.disabled = false; });
+  }}, armed ? "Yes, withdraw this request" : "Withdraw this request");
+  return h("div", null, err, h("div", {class:"actions"}, b));
+}
+
+app.textContent = "";
+if (BOOT.linkError) app.appendChild(h("div", {class:"note bad", text:BOOT.linkError}));
+else if (BOOT.review) showReview(BOOT.review);
+else app.appendChild(h("div", {class:"note", text:"Open this page from the buttons in a cost approval email."}));
+}
+
+(function(){
+  var app = document.getElementById("app");
+  var note = function(cls, text){ app.innerHTML = ""; var d = document.createElement("div"); d.className = "note " + cls; d.textContent = text; app.appendChild(d); };
+  var q = new URLSearchParams(location.search), t = q.get("t") || "", d = q.get("do") || "";
+  if (!t) return note("", "Open this page from the buttons in a cost approval email.");
+  app.innerHTML = '<p class="lede">Loading the request…</p>';
+  fetch(API + "?api=boot&t=" + encodeURIComponent(t) + "&do=" + encodeURIComponent(d), { credentials:"omit" })
+    .then(function(res){ return res.json(); })
+    .then(start)
+    .catch(function(){ note("bad", "Couldn't reach the approvals system. Check your connection and refresh the page."); });
+})();
+</script>
+</body>
+</html>
