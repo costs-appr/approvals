@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <title>Refinery Cost Approvals</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%23A30034%27/%3E%3Cpath d=%27M9 16.5l4.5 4.5L23 11.5%27 stroke=%27%23fff%27 stroke-width=%273.2%27 fill=%27none%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
-<meta name="referrer" content="no-referrer">
-<meta charset="utf-8">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 :root{--red:#A30034;--ink:#1A1A1A;--body:#333;--muted:#666;--line:#DDD9DA;--wash:#F6F3F4;--ok:#1E6B45;--okbg:#E6F2EC;--warn:#8A5A00;--warnbg:#FBF1DC;--badbg:#F8E4EA}
 *{box-sizing:border-box}
@@ -55,23 +56,52 @@ dd.hist{font-size:14px;white-space:pre-line}
 .list .s{font-size:13px;color:var(--muted);grid-column:1/-1}
 .list .amt{font-weight:700}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
+.acct{position:relative}
+.chip{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:20px;padding:3px 10px 3px 3px;background:#fff;font:400 13px Arial,sans-serif;color:var(--ink);cursor:pointer}
+.chip img,.chip .ini{width:26px;height:26px;border-radius:50%;flex:none}
+.chip .ini{display:grid;place-items:center;background:var(--red);color:#fff;font-weight:700;font-size:12px}
+.chip .caret{color:var(--muted);font-size:11px}
+.menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:260px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.12);padding:6px 0}
+.menu .who{padding:10px 16px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.menu .who b{display:block;color:var(--ink)}
+.menu .who span{font-size:13px;color:var(--muted)}
+.menu button{display:block;width:100%;text-align:left;border:0;border-radius:0;background:none;padding:10px 16px;font:400 14px Arial,sans-serif;color:var(--ink)}
+.menu button:hover{background:var(--wash)}
+.signin{max-width:420px;margin:48px auto;text-align:center}
+.signin h1{margin-bottom:10px}
+.signin p{color:var(--muted);margin:0 0 22px}
+.signin .gbtn{display:flex;justify-content:center;min-height:44px}
+.signin small{display:block;margin-top:18px;color:var(--muted)}
+.overlay{position:fixed;inset:0;background:rgba(26,26,26,.45);display:grid;place-items:center;z-index:30;padding:18px}
+.overlay .box{background:#fff;border-radius:8px;padding:26px 24px;max-width:400px;width:100%;text-align:center}
+.overlay .box p{color:var(--muted);margin:6px 0 18px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><div class="mark"><i>THE</i> <b>REFINERY</b><span>Cost approvals</span></div><div class="me" id="me"></div></header>
+  <header><div class="mark"><i>THE</i> <b>REFINERY</b><span>Cost approvals</span></div><div id="acct"></div></header>
   <div id="app"></div>
 </div>
 <script>
-/* The Refinery cost approvals: the page the email buttons open.
-   It talks to the Apps Script web app without sending any Google sign-in, so it works for
+"use strict";
+
+/* The Refinery cost approvals, hosted on GitHub Pages.
+   Two ways in:
+   - Email buttons (?t=...): a private signed key in the link says who is acting. No sign-in.
+   - Everything else: "Sign in with Google" with a therefinery.tv account, using Google's own account picker.
+   The page talks to the Apps Script web app without sending any Google cookies, so it works for
    people signed in to several Google accounts. */
 var API = "https://script.google.com/macros/s/AKfycbyv1unuHIJi5UPJS2iZOW4IryTIIUuD9r2qQaU8Qj5USB3lEgGJE9h2w_dg5l2ZX5NzDg/exec";
+var CLIENT_ID = "989157347949-r77vkktqucs2r89abne76hvt84re4mfm.apps.googleusercontent.com";
+var DOMAIN = "therefinery.tv";
 
-function start(BOOT){
-"use strict";
 var app = document.getElementById("app");
+var acct = document.getElementById("acct");
+var BOOT = { names: {} };
+var MODE = "";
+var SESSION = null;
 var MAX_MB = 10;
+
 function h(tag, a){
   var e = document.createElement(tag), k;
   if (a) for (k in a){ var v = a[k]; if (v == null || v === false) continue;
@@ -83,8 +113,8 @@ function h(tag, a){
   return e;
 }
 function R(n){ return "R" + Number(n).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2}); }
-function home(){ return BOOT.url || "?"; }
-function link(ref){ return (BOOT.url || "") + "?ref=" + encodeURIComponent(ref); }
+function home(){ return location.pathname; }
+function link(ref){ return location.pathname + "?ref=" + encodeURIComponent(ref); }
 function nameOf(e){ return BOOT.names[e] || e; }
 function pill(s){ return h("span", {class:"pill " + (s === "Approved" ? "a" : s === "Declined" ? "d" : s === "Withdrawn" ? "g" : "w"), text:s}); }
 function clean(msg){ return String(msg && msg.message || msg).replace(/^(Exception|Error):\s*/, ""); }
@@ -102,18 +132,142 @@ function readPdf(input, cb, fail){
   fr.readAsDataURL(file);
 }
 
-document.getElementById("me").textContent = BOOT.me ? "Signed in as " + BOOT.myName : (BOOT.act ? BOOT.myName : "");
 
-/* ---------- one request: details and actions ---------- */
-/** Sends an action with this person's private link key. */
-function doAction(action, ref, text, file, ok, bad){
-  fetch(API, { method:"POST", credentials:"omit", headers:{"Content-Type":"text/plain;charset=utf-8"},
-    body: JSON.stringify({ t: BOOT.act.t, action: action, text: text || "", file: file || null }) })
-    .then(function(res){ return res.json(); })
-    .then(function(res){ if (res.ok) ok(res.view); else bad(res.error); })
-    .catch(function(){ bad("Couldn't reach the approvals system. Check your connection and try again."); });
+/* ---------- talking to the script ---------- */
+function post(body){
+  return fetch(API, { method:"POST", credentials:"omit", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify(body) })
+    .then(function(res){ return res.json(); }, function(){ throw new Error("Couldn't reach the approvals system. Check your connection and try again."); });
 }
 
+/** A call made as the signed-in person. Asks them to sign in again if their sign-in has run out. */
+function staff(call, args, retried){
+  return signedIn().then(function(tok){ return post({ idToken: tok, call: call, args: args || {} }); }).then(function(res){
+    if (res.ok) return res.data;
+    if (res.signin && !retried){ forget(); return staff(call, args, true); }
+    throw new Error(res.error);
+  });
+}
+
+/** Sends an action: with the email link's key, or as the signed-in person. */
+function doAction(action, ref, text, file, ok, bad){
+  var p;
+  if (MODE === "act") p = post({ t: BOOT.act.t, action: action, text: text || "", file: file || null })
+    .then(function(res){ if (res.ok) return res.view; throw new Error(res.error); });
+  else if (action === "reply") p = staff("respond", { ref: ref, text: text, file: file });
+  else if (action === "withdraw") p = staff("withdraw", { ref: ref, note: text });
+  else p = staff("decide", { ref: ref, decision: action, note: text });
+  p.then(ok, function(e){ bad(clean(e)); });
+}
+
+/* ---------- Google sign-in ---------- */
+function readJwt(tok){
+  try {
+    var b = tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(decodeURIComponent(atob(b).split("").map(function(c){ return "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2); }).join("")));
+  } catch (e) { return null; }
+}
+function store(s){ try { if (s) sessionStorage.setItem("rca.session", JSON.stringify(s)); else sessionStorage.removeItem("rca.session"); } catch (e) {} }
+function restore(){ try { var s = JSON.parse(sessionStorage.getItem("rca.session") || "null"); return s && s.exp * 1000 - Date.now() > 120000 ? s : null; } catch (e) { return null; } }
+function forget(){ SESSION = null; store(null); }
+
+var gisReady = false, gisWaiters = [], waiting = [];
+window.onGoogleLibraryLoad = function(){
+  google.accounts.id.initialize({
+    client_id: CLIENT_ID, callback: onCredential, auto_select: true,
+    context: "signin", ux_mode: "popup", itp_support: true, use_fedcm_for_prompt: true, use_fedcm_for_button: true
+  });
+  gisReady = true; gisWaiters.splice(0).forEach(function(f){ f(); });
+};
+function whenGis(f){ if (gisReady) f(); else gisWaiters.push(f); }
+
+function onCredential(resp){
+  var c = readJwt(resp.credential || "");
+  if (!c) return;
+  if (!/@therefinery\.tv$/i.test(c.email || "")){
+    google.accounts.id.disableAutoSelect();
+    var msg = (c.email || "That account") + " isn't a " + DOMAIN + " account. Choose your " + DOMAIN + " account.";
+    var e = document.querySelector(".signin-err"); if (e) e.textContent = msg;
+    return;
+  }
+  SESSION = { token: resp.credential, email: c.email, name: c.name || c.email, picture: c.picture || "", exp: c.exp };
+  store(SESSION);
+  closeOverlay();
+  drawChip();
+  waiting.splice(0).forEach(function(f){ f(SESSION.token); });
+}
+
+/** Resolves with a fresh sign-in token, showing Google's account picker if needed. */
+function signedIn(){
+  if (SESSION && SESSION.exp * 1000 - Date.now() > 120000) return Promise.resolve(SESSION.token);
+  return new Promise(function(res){ waiting.push(res); if (!document.querySelector(".signin")) openOverlay(); });
+}
+
+function gButton(el){
+  whenGis(function(){
+    google.accounts.id.renderButton(el, { type:"standard", theme:"outline", size:"large", text:"continue_with", shape:"pill", logo_alignment:"left", width:300 });
+  });
+}
+
+function signInScreen(switching){
+  MODE = "staff"; acct.textContent = "";
+  app.textContent = "";
+  var btn = h("div", {class:"gbtn"});
+  app.appendChild(h("div", {class:"signin"},
+    h("h1", {text: switching ? "Choose an account" : "Sign in to cost approvals"}),
+    h("p", {text:"Use your " + DOMAIN + " Google account to submit a cost or see what's waiting on you."}),
+    btn,
+    h("div", {class:"err signin-err", role:"alert", style:"margin-top:14px"}),
+    h("small", {text:"Signed in to several Google accounts? Google lets you pick the one to use."})));
+  gButton(btn);
+  if (!switching) whenGis(function(){ google.accounts.id.prompt(); });
+}
+
+function openOverlay(){
+  var btn = h("div", {class:"gbtn", style:"display:flex;justify-content:center"});
+  var o = h("div", {class:"overlay", id:"overlay"}, h("div", {class:"box"},
+    h("h1", {text:"Sign in again"}),
+    h("p", {text:"Your sign-in has run out. Pick your account to carry on. Nothing you've typed is lost."}),
+    btn, h("div", {class:"err signin-err", role:"alert", style:"margin-top:12px"})));
+  document.body.appendChild(o);
+  gButton(btn);
+}
+function closeOverlay(){ var o = document.getElementById("overlay"); if (o) o.remove(); }
+
+function drawChip(){
+  acct.textContent = "";
+  if (MODE === "act"){ acct.appendChild(h("div", {class:"me", text: BOOT.myName || ""})); return; }
+  if (!SESSION) return;
+  var first = (SESSION.name || SESSION.email).split(" ")[0];
+  var face = SESSION.picture ? h("img", {src:SESSION.picture, alt:"", referrerpolicy:"no-referrer"}) : h("span", {class:"ini", text:first.charAt(0).toUpperCase()});
+  var menu = h("div", {class:"menu", hidden:true, role:"menu"},
+    h("div", {class:"who"}, h("b", {text:SESSION.name}), h("span", {text:SESSION.email})),
+    h("button", {type:"button", role:"menuitem", onclick:function(){ switchAccount(); }}, "Switch account"),
+    h("button", {type:"button", role:"menuitem", onclick:function(){ signOut(); }}, "Sign out"));
+  var chip = h("button", {class:"chip", type:"button", "aria-haspopup":"menu", "aria-expanded":"false", title:SESSION.email, onclick:function(ev){
+    ev.stopPropagation(); menu.hidden = !menu.hidden; chip.setAttribute("aria-expanded", String(!menu.hidden));
+  }}, face, h("span", {text:first}), h("span", {class:"caret", text:"▾"}));
+  document.addEventListener("click", function(){ menu.hidden = true; chip.setAttribute("aria-expanded", "false"); });
+  acct.appendChild(h("div", {class:"acct"}, chip, menu));
+}
+
+function switchAccount(){
+  forget();
+  whenGis(function(){ google.accounts.id.disableAutoSelect(); });
+  signInScreen(true);
+  waiting.push(function(){ loadStaff(); });
+}
+function signOut(){
+  var email = SESSION && SESSION.email;
+  forget();
+  whenGis(function(){ google.accounts.id.disableAutoSelect(); if (email && google.accounts.id.revoke) google.accounts.id.revoke(email, function(){}); });
+  acct.textContent = "";
+  app.textContent = "";
+  app.appendChild(h("div", {class:"signin"}, h("h1", {text:"You're signed out"}),
+    h("p", {text:"Sign in again whenever you need to submit or sign off a cost."}),
+    h("button", {class:"primary", type:"button", onclick:function(){ signInScreen(true); waiting.push(function(){ loadStaff(); }); }}, "Sign in")));
+}
+
+/* ---------- screens ---------- */
 function details(r){
   var dl = h("dl"), add = function(k, v, cls){ if (!v) return; dl.appendChild(h("dt", {text:k})); dl.appendChild(h("dd", cls ? {class:cls} : null, v)); };
   add("Reference", r.ref);
@@ -220,22 +374,153 @@ function withdrawPanel(r, armedNow){
   return h("div", null, err, h("div", {class:"actions"}, b));
 }
 
-app.textContent = "";
-if (BOOT.linkError) app.appendChild(h("div", {class:"note bad", text:BOOT.linkError}));
-else if (BOOT.review) showReview(BOOT.review);
-else app.appendChild(h("div", {class:"note", text:"Open this page from the buttons in a cost approval email."}));
+/* ---------- the form ---------- */
+function showForm(){
+  app.textContent = "";
+  if (BOOT.reviewMissing) app.appendChild(h("div", {class:"note", text:"That request wasn't found, or it isn't one of yours."}));
+
+  if (BOOT.waiting.length){
+    app.appendChild(h("h2", {style:"margin-top:0", text:"Waiting on you"}));
+    app.appendChild(listOf(BOOT.waiting));
+  }
+
+  app.appendChild(h("h1", {text:"Submit a cost for approval"}));
+  app.appendChild(h("p", {class:"lede", text:"Do this before you place the order or book the freelancer. All amounts exclude VAT."}));
+  if (!BOOT.ready){ app.appendChild(h("div", {class:"note", text:"Approvers aren't set up yet. Ask the admin to fill in the Approvers tab."})); }
+
+  var sel = function(id, opts){ return h("select", {id:id}, opts.map(function(o){ return h("option", {value:o[0]}, o[1]); })); };
+  var f = {
+    supplier: h("input", {type:"text", id:"supplier", maxlength:"120", autocomplete:"off"}),
+    amount: h("input", {type:"number", id:"amount", min:"0", step:"0.01", inputmode:"decimal"}),
+    what: h("textarea", {id:"what", maxlength:"600"}),
+    job: h("input", {type:"text", id:"job", maxlength:"60", autocomplete:"off"}),
+    department: sel("department", [["", "Choose…"]].concat(BOOT.departments.map(function(d){ return [d, d]; }))),
+    office: sel("office", [["Cape Town","Cape Town"],["Johannesburg","Johannesburg"]]),
+    kind: sel("kind", [["once","Once-off purchase or booking"],["recurring","Subscription or recurring contract"],["capital","Capital purchase or lease"]]),
+    monthly: h("input", {type:"number", id:"monthly", min:"0", step:"0.01", inputmode:"decimal"}),
+    months: h("input", {type:"number", id:"months", min:"1", step:"1", inputmode:"numeric"}),
+    long12: h("input", {type:"checkbox", id:"long12"}),
+    budget: sel("budget", [["budget","Yes, within the department budget"],["quote","Yes, inside an approved client quote"],["unbudgeted","No, unbudgeted or over the quoted line"]]),
+    terms: sel("terms", [["standard","Standard: 30 days from statement"],["other","Different: deposit, prepayment or other"]]),
+    termsNote: h("input", {type:"text", id:"termsNote", maxlength:"200", autocomplete:"off"}),
+    quote: h("input", {type:"file", id:"quote", accept:"application/pdf,.pdf"}),
+    emergency: h("input", {type:"checkbox", id:"emergency"})
+  };
+  var lAmount = h("label", null, "Amount, excl VAT (R)", f.amount);
+  var lMonthly = h("label", {hidden:true}, "Monthly amount, excl VAT (R)", f.monthly);
+  var lMonths = h("label", {hidden:true}, "Number of months", f.months);
+  var lTerms = h("label", {hidden:true}, "What terms does the supplier want?", f.termsNote);
+  var slip = h("div", {class:"slip", "aria-live":"polite"});
+  var err = h("div", {class:"err", role:"alert"});
+  var send = h("button", {class:"primary", type:"submit"}, "Send for approval");
+
+  function read(){
+    return { supplier:f.supplier.value.trim(), amount:f.amount.value, what:f.what.value.trim(), job:f.job.value.trim(),
+      department:f.department.value, office:f.office.value, kind:f.kind.value, monthly:f.monthly.value, months:f.months.value,
+      long12:f.long12.checked, budget:f.budget.value, terms:f.terms.value, termsNote:f.termsNote.value.trim(),
+      emergency:f.emergency.checked };
+  }
+  function preview(){
+    var v = read(), r = route_(v, BOOT.ctx);
+    lAmount.hidden = v.kind === "recurring"; lMonthly.hidden = lMonths.hidden = v.kind !== "recurring"; lTerms.hidden = v.terms !== "other";
+    slip.textContent = "";
+    if (!r.total){ slip.appendChild(document.createTextNode("Enter the amount to see who signs this off.")); return r; }
+    slip.appendChild(h("b", {class:"big", text:R(r.total)}));
+    var parts = [];
+    if (r.hod) parts.push(r.hods.map(nameOf).join(" or ") + " (head of department)");
+    if (r.dirs === 1) parts.push(r.dirEmails.map(nameOf).join(" or ") + " (director)");
+    if (r.dirs > 1) parts.push(r.dirEmails.map(nameOf).join(" and ") + " (both directors)");
+    slip.appendChild(h("div", {class:"signs", text: r.error ? r.error : "Signed off by: " + parts.join(", then ")}));
+    slip.appendChild(h("ul", null, r.why.map(function(t){ return h("li", {text:t}); })));
+    return r;
+  }
+  var form = h("form", {novalidate:true, onsubmit:function(ev){
+    ev.preventDefault(); err.textContent = "";
+    var v = read(), r = preview();
+    if (!v.supplier) return void (err.textContent = "Add the supplier or freelancer.");
+    if (!r.total) return void (err.textContent = v.kind === "recurring" ? "Add the monthly amount and the number of months." : "Add the amount, excluding VAT.");
+    if (!v.what) return void (err.textContent = "Say what the spend is for.");
+    if (!v.job) return void (err.textContent = "Add the job number or cost centre.");
+    if (BOOT.departments.length && !v.department) return void (err.textContent = "Choose your department.");
+    if (v.terms === "other" && !v.termsNote) return void (err.textContent = "Say what payment terms the supplier wants.");
+    if (r.error) return void (err.textContent = r.error);
+    send.disabled = true; send.textContent = "Sending…";
+    var fail = function(m){ err.textContent = m; send.disabled = false; send.textContent = "Send for approval"; };
+    readPdf(f.quote, function(pdf){
+      v.quoteFile = pdf;
+      staff("submit", { form: v }).then(function(res){
+        app.textContent = "";
+        app.appendChild(h("div", {class:"note ok"}, h("b", {text:"Sent for approval. "}),
+          "Reference " + res.ref + ". " + res.waitingOn.join(" and ") + (res.waitingOn.length > 1 ? " have" : " has") + " been emailed, and you'll get a copy. " +
+          "If they need more information you'll get an email you can reply to. Don't place the order until it's approved."));
+        app.appendChild(h("div", {class:"actions"}, h("a", {class:"btn", href:home(), text:"Submit another"})));
+      }, function(e){ fail(clean(e)); });
+    }, fail);
+  }},
+    h("div", {class:"two"}, h("label", null, "Supplier or freelancer", f.supplier), h("label", null, "Type", f.kind)),
+    h("div", {class:"two"}, lAmount, lMonthly, lMonths),
+    h("label", null, "What is it for?", f.what),
+    h("div", {class:"two"}, h("label", null, "Job number or cost centre", f.job), h("label", null, "Your department", f.department)),
+    h("div", {class:"two"}, h("label", null, "Is it budgeted?", f.budget), h("label", null, "Office", f.office)),
+    h("div", {class:"two"}, h("label", null, "Payment terms", f.terms), lTerms),
+    h("label", null, "Supplier quote ", h("small", {text:"Optional. Attach it as a PDF, up to 10 MB."}), f.quote),
+    h("label", {class:"check"}, f.long12, h("span", {text:"This is a contract longer than 12 months"})),
+    h("label", {class:"check"}, f.emergency, h("span", {text:"Emergency. A director already approved this by phone, and this is the written record."})),
+    slip, err, h("div", {class:"actions"}, send));
+  form.addEventListener("input", preview); form.addEventListener("change", preview);
+  app.appendChild(form);
+  preview();
+
+  if (BOOT.mine.length){
+    app.appendChild(h("h2", {text:"Your recent requests"}));
+    app.appendChild(listOf(BOOT.mine));
+  }
+}
+function listOf(items){
+  return h("div", {class:"list"}, items.map(function(r){
+    return h("a", {href:link(r.ref)}, h("span", null, h("b", {text:r.supplier}), " ", pill(r.status)), h("span", {class:"amt", text:r.total}),
+      h("span", {class:"s", text:r.ref + " · " + r.by + " · " + r.submitted + (r.waitingOn.length ? " · waiting on " + waitText(r) : "")}));
+  }));
+}
+
+function loadStaff(){
+  MODE = "staff";
+  drawChip();
+  app.textContent = "";
+  app.appendChild(h("p", {class:"lede", text:"Loading…"}));
+  var ref = new URLSearchParams(location.search).get("ref") || "";
+  staff("boot", { ref: ref }).then(function(b){
+    BOOT = b;
+    if (b.routeSrc && typeof route_ !== "function") (0, eval)(b.routeSrc);
+    app.textContent = "";
+    if (b.review) showReview(b.review); else showForm();
+  }, function(e){
+    app.textContent = "";
+    app.appendChild(h("div", {class:"note bad", text:clean(e)}));
+  });
 }
 
 (function(){
-  var app = document.getElementById("app");
-  var note = function(cls, text){ app.innerHTML = ""; var d = document.createElement("div"); d.className = "note " + cls; d.textContent = text; app.appendChild(d); };
   var q = new URLSearchParams(location.search), t = q.get("t") || "", d = q.get("do") || "";
-  if (!t) return note("", "Open this page from the buttons in a cost approval email.");
-  app.innerHTML = '<p class="lede">Loading the request…</p>';
-  fetch(API + "?api=boot&t=" + encodeURIComponent(t) + "&do=" + encodeURIComponent(d), { credentials:"omit" })
-    .then(function(res){ return res.json(); })
-    .then(start)
-    .catch(function(){ note("bad", "Couldn't reach the approvals system. Check your connection and refresh the page."); });
+  if (t){
+    MODE = "act";
+    app.appendChild(h("p", {class:"lede", text:"Loading the request…"}));
+    fetch(API + "?api=boot&t=" + encodeURIComponent(t) + "&do=" + encodeURIComponent(d), { credentials:"omit" })
+      .then(function(res){ return res.json(); })
+      .then(function(b){
+        BOOT = b; drawChip(); app.textContent = "";
+        if (b.linkError) app.appendChild(h("div", {class:"note bad", text:b.linkError}));
+        else showReview(b.review);
+      }, function(){
+        app.textContent = "";
+        app.appendChild(h("div", {class:"note bad", text:"Couldn't reach the approvals system. Check your connection and refresh the page."}));
+      });
+    return;
+  }
+  SESSION = restore();
+  if (SESSION) return loadStaff();
+  signInScreen(false);
+  waiting.push(function(){ loadStaff(); });
 })();
 </script>
 </body>
