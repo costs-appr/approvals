@@ -75,6 +75,27 @@ dd.hist{font-size:14px;white-space:pre-line}
 .overlay{position:fixed;inset:0;background:rgba(26,26,26,.45);display:grid;place-items:center;z-index:30;padding:18px}
 .overlay .box{background:#fff;border-radius:8px;padding:26px 24px;max-width:400px;width:100%;text-align:center}
 .overlay .box p{color:var(--muted);margin:6px 0 18px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:-6px 0 22px;overflow-x:auto}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:10px 14px;font:700 15px Arial,sans-serif;color:var(--muted);white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--red)}
+.tabs .n{display:inline-block;min-width:20px;padding:1px 6px;margin-left:6px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;text-align:center}
+.tabs .n.z{background:#E4E0E1;color:var(--muted)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}
+.bar h1{margin:0}
+.card{border:1px solid var(--line);border-left:4px solid var(--red);padding:16px;margin:0 0 16px;display:grid;gap:12px}
+.card.done{border-left-color:var(--ok);background:var(--okbg)}
+.card.done.bad{border-left-color:var(--red);background:var(--badbg)}
+.card .top{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
+.card .top b{font-size:18px;color:var(--ink)}
+.card .amt{font-size:20px;font-weight:700;color:var(--ink);white-space:nowrap}
+.card .meta{font-size:13px;color:var(--muted)}
+.card .what{color:var(--ink);margin:0}
+.card .facts{font-size:14px;display:flex;flex-wrap:wrap;gap:4px 18px}
+.card .facts span b{color:var(--ink);font-weight:400}
+.card .panel{margin:0;padding:0;border:0}
+.card dl{margin:4px 0 0;font-size:14px}
+button.link{border:0;padding:0;background:none;color:var(--red);font:700 14px Arial,sans-serif;justify-self:start}
+.empty{padding:28px 16px;text-align:center;color:var(--muted);border:1px dashed var(--line)}
 </style>
 </head>
 <body>
@@ -302,10 +323,10 @@ function showReview(r, flash){
     app.appendChild(h("div", {class:"note", text:"This request is " + r.status.toLowerCase() + ". There's nothing for you to do on it right now."}));
   app.appendChild(details(r));
   if (r.canWithdraw) app.appendChild(withdrawPanel(r, focus === "withdraw"));
-  if (!BOOT.act) app.appendChild(h("div", {class:"actions"}, h("a", {class:"btn", href:home(), text:"Back to cost approvals"})));
+  if (!BOOT.act) app.appendChild(h("div", {class:"actions"}, h("a", {class:"btn", href:home() + (TAB === "approve" ? "#approvals" : TAB === "mine" ? "#mine" : ""), text:"Back to cost approvals"})));
 }
 
-function signPanel(r, focus){
+function signPanel(r, focus, done){
   var note = h("textarea", {id:"note", maxlength:"1000", rows:"2",
     placeholder: focus === "decline" ? "Why are you declining?" : focus === "info" ? "What do you need to know?" : "Optional note"});
   var err = h("div", {class:"err", role:"alert"});
@@ -321,12 +342,12 @@ function signPanel(r, focus){
           ? ["ok", fresh.status === "Approved" ? "Approved. Accounts and " + fresh.by + " have been emailed." : "Your approval is recorded. It now goes to " + waitText(fresh) + "."]
           : decision === "info" ? ["ok", "Your question has been sent to " + fresh.by + ". Their answer will come back to you by email."]
           : ["bad", "Declined. " + fresh.by + " has been emailed your reason."];
-        showReview(fresh, msg);
+        (done || showReview)(fresh, msg);
       }, function(e){ err.textContent = clean(e); btns.forEach(function(b){ b.disabled = false; }); });
     };
   };
   btns = [
-    h("button", {class: focus === "decline" || focus === "info" ? "" : "primary", type:"button", onclick:go("approve")}, "Approve"),
+    h("button", {class: focus === "decline" || focus === "info" ? "" : "primary", type:"button", onclick:go("approve")}, done ? "Approve " + r.total : "Approve"),
     h("button", {class: focus === "decline" ? "primary" : "", type:"button", onclick:go("decline")}, "Decline"),
     h("button", {class: focus === "info" ? "primary" : "", type:"button", onclick:go("info")}, "Need more info")
   ];
@@ -374,16 +395,128 @@ function withdrawPanel(r, armedNow){
   return h("div", null, err, h("div", {class:"actions"}, b));
 }
 
-/* ---------- the form ---------- */
-function showForm(){
+/* ---------- home: tabs for approvers ---------- */
+var TAB = "";
+function lc(e){ return String(e || "").trim().toLowerCase(); }
+
+/** Directors and HODs (from the Approvers tab), plus anyone a request is waiting on. */
+function isApprover(){
+  var c = BOOT.ctx || {}, me = lc(BOOT.me), k;
+  if ((c.directors || []).map(lc).indexOf(me) >= 0) return true;
+  for (k in (c.hodByDept || {})) if ((c.hodByDept[k] || []).map(lc).indexOf(me) >= 0) return true;
+  return toSign().length > 0;
+}
+function toSign(){ return BOOT.waiting.filter(function(r){ return r.canSign; }); }
+function toAnswer(){ return BOOT.waiting.filter(function(r){ return !r.canSign && r.canReply; }); }
+
+function showHome(tab){
   app.textContent = "";
   if (BOOT.reviewMissing) app.appendChild(h("div", {class:"note", text:"That request wasn't found, or it isn't one of yours."}));
 
-  if (BOOT.waiting.length){
-    app.appendChild(h("h2", {style:"margin-top:0", text:"Waiting on you"}));
-    app.appendChild(listOf(BOOT.waiting));
+  if (!isApprover()){
+    TAB = "";
+    answerList(true);
+    formSection();
+    recentList();
+    return;
   }
 
+  var n = toSign().length;
+  TAB = tab || TAB || (n ? "approve" : "submit");
+  try { history.replaceState(null, "", home() + location.search.replace(/[?&]ref=[^&]*/, "").replace(/^&/, "?") + (TAB === "approve" ? "#approvals" : TAB === "mine" ? "#mine" : "")); } catch (e) {}
+  var tabBtn = function(id, label, count){
+    return h("button", {type:"button", role:"tab", "aria-selected": String(TAB === id), onclick:function(){ showHome(id); window.scrollTo(0, 0); }},
+      label, count == null ? null : h("span", {class:"n" + (count ? "" : " z"), text:String(count)}));
+  };
+  var mineCount = toAnswer().length;
+  app.appendChild(h("div", {class:"tabs", role:"tablist"},
+    tabBtn("approve", "To approve", n),
+    tabBtn("submit", "Submit a cost"),
+    tabBtn("mine", "My requests", mineCount || null)));
+
+  if (TAB === "approve") approvalsView();
+  else if (TAB === "mine"){ answerList(false); recentList(true); }
+  else formSection();
+}
+
+function answerList(top){
+  var a = toAnswer();
+  if (!a.length) return;
+  app.appendChild(h("h2", {style: top ? "margin-top:0" : null, text:"Needs your answer"}));
+  app.appendChild(listOf(a));
+}
+function recentList(alone){
+  if (!BOOT.mine.length){
+    if (alone) app.appendChild(h("div", {class:"empty", text:"You haven't submitted any costs yet."}));
+    return;
+  }
+  app.appendChild(h("h2", {style: alone && !toAnswer().length ? "margin-top:0" : null, text:"Your recent requests"}));
+  app.appendChild(listOf(BOOT.mine));
+}
+
+/** The approver's queue: every request waiting on them, oldest first, signed off right here. */
+function approvalsView(){
+  var items = toSign();
+  var refresh = h("button", {class:"quiet", type:"button", onclick:function(){ refresh.disabled = true; refresh.textContent = "Refreshing…"; loadStaff(); }}, "Refresh");
+  app.appendChild(h("div", {class:"bar"}, h("h1", {text:"Waiting for your approval"}), refresh));
+  app.appendChild(h("p", {class:"lede", text: items.length
+    ? (items.length === 1 ? "1 request needs" : items.length + " requests need") + " your sign-off. Oldest first. The requester and anyone else involved get the usual emails when you act."
+    : "Nothing is waiting on you right now."}));
+  if (!items.length){
+    app.appendChild(h("div", {class:"empty", text:"You're all caught up. New requests will appear here and in your email."}));
+    return;
+  }
+  items.forEach(function(r){ app.appendChild(approvalCard(r)); });
+}
+
+function approvalCard(r){
+  var card = h("div", {class:"card", id:"card-" + r.ref});
+  var more = null;
+  var toggle = h("button", {class:"link", type:"button", "aria-expanded":"false", onclick:function(){
+    if (!more){ more = details(r); toggle.parentNode.insertBefore(more, toggle.nextSibling); }
+    else more.hidden = !more.hidden;
+    var open = !more.hidden;
+    toggle.textContent = open ? "Hide full details" : "Full details and history";
+    toggle.setAttribute("aria-expanded", String(open));
+  }}, "Full details and history");
+  var facts = h("div", {class:"facts"});
+  var fact = function(k, v){ if (v) facts.appendChild(h("span", null, k + ": ", h("b", {text:v}))); };
+  fact("Job", r.job);
+  fact("Type", r.type);
+  fact("Budget", r.budget);
+  if (r.terms && !/^standard/i.test(r.terms)) fact("Terms", r.terms);
+  if (r.hodSign) fact("HOD", r.hodSign);
+  if (r.dirSigns && r.dirSigns.length) fact("Director", r.dirSigns.join("; "));
+  if (r.needsBoth || r.waitingOn.length > 1) fact("Waiting on", waitText(r));
+  card.appendChild(h("div", {class:"top"}, h("span", null, h("b", {text:r.supplier}), " ", pill(r.status)), h("span", {class:"amt", text:r.total})));
+  card.appendChild(h("div", {class:"meta", text:[r.ref, r.by, r.submitted, [r.department, r.office].filter(String).join(", ")].filter(String).join(" · ")}));
+  if (r.what) card.appendChild(h("p", {class:"what", text:r.what}));
+  if (facts.childNodes.length) card.appendChild(facts);
+  if (r.emergency) card.appendChild(h("div", {class:"note", style:"margin:0", text:"Emergency: a director approved this by phone first."}));
+  if (r.question) card.appendChild(h("div", {class:"q"}, h("b", {text:"Question from " + r.askedBy}), h("br"), r.question));
+  if (/^https:\/\/\S+$/.test(r.quote)) card.appendChild(h("a", {href:r.quote, target:"_blank", rel:"noopener", style:"font-size:14px;font-weight:700;color:var(--red)", text:"Open supplier quote (PDF)"}));
+  card.appendChild(toggle);
+  card.appendChild(signPanel(r, "", function(fresh, msg){
+    BOOT.waiting = BOOT.waiting.filter(function(x){ return x.ref !== r.ref; });
+    if (fresh.canSign || fresh.canReply) BOOT.waiting.push(fresh);
+    var done = h("div", {class:"card done" + (msg[0] === "bad" ? " bad" : "")},
+      h("div", {class:"top"}, h("span", null, h("b", {text:r.supplier}), " ", pill(fresh.status)), h("span", {class:"amt", text:r.total})),
+      h("div", {class:"meta", text:r.ref + " · " + r.by}),
+      h("div", {text:msg[1]}),
+      h("a", {href:link(r.ref), class:"link", style:"font-size:14px;font-weight:700;color:var(--red)", text:"View request"}));
+    card.replaceWith(done);
+    var badge = document.querySelector(".tabs button .n");
+    var left = toSign().length;
+    if (badge){ badge.textContent = String(left); badge.className = "n" + (left ? "" : " z"); }
+    if (!left){
+      var lede = document.querySelector("p.lede"); if (lede) lede.textContent = "That's everything. Nothing else is waiting on you.";
+    }
+  }));
+  return card;
+}
+
+/* ---------- the form ---------- */
+function formSection(){
   app.appendChild(h("h1", {text:"Submit a cost for approval"}));
   app.appendChild(h("p", {class:"lede", text:"Do this before you place the order or book the freelancer. All amounts exclude VAT."}));
   if (!BOOT.ready){ app.appendChild(h("div", {class:"note", text:"Approvers aren't set up yet. Ask the admin to fill in the Approvers tab."})); }
@@ -453,7 +586,7 @@ function showForm(){
         app.appendChild(h("div", {class:"note ok"}, h("b", {text:"Sent for approval. "}),
           "Reference " + res.ref + ". " + res.waitingOn.join(" and ") + (res.waitingOn.length > 1 ? " have" : " has") + " been emailed, and you'll get a copy. " +
           "If they need more information you'll get an email you can reply to. Don't place the order until it's approved."));
-        app.appendChild(h("div", {class:"actions"}, h("a", {class:"btn", href:home(), text:"Submit another"})));
+        app.appendChild(h("div", {class:"actions"}, h("button", {type:"button", onclick:function(){ TAB = "submit"; loadStaff(); }}, "Submit another")));
       }, function(e){ fail(clean(e)); });
     }, fail);
   }},
@@ -470,11 +603,6 @@ function showForm(){
   form.addEventListener("input", preview); form.addEventListener("change", preview);
   app.appendChild(form);
   preview();
-
-  if (BOOT.mine.length){
-    app.appendChild(h("h2", {text:"Your recent requests"}));
-    app.appendChild(listOf(BOOT.mine));
-  }
 }
 function listOf(items){
   return h("div", {class:"list"}, items.map(function(r){
@@ -493,7 +621,7 @@ function loadStaff(){
     BOOT = b;
     if (b.routeSrc && typeof route_ !== "function") (0, eval)(b.routeSrc);
     app.textContent = "";
-    if (b.review) showReview(b.review); else showForm();
+    if (b.review) showReview(b.review); else showHome();
   }, function(e){
     app.textContent = "";
     app.appendChild(h("div", {class:"note bad", text:clean(e)}));
@@ -517,6 +645,7 @@ function loadStaff(){
       });
     return;
   }
+  TAB = location.hash === "#approvals" ? "approve" : location.hash === "#mine" ? "mine" : location.hash === "#submit" ? "submit" : "";
   SESSION = restore();
   if (SESSION) return loadStaff();
   signInScreen(false);
