@@ -141,15 +141,18 @@ function pill(s){ return h("span", {class:"pill " + (s === "Approved" ? "a" : s 
 function clean(msg){ return String(msg && msg.message || msg).replace(/^(Exception|Error):\s*/, ""); }
 function waitText(r){ return r.waitingOn.join(r.needsBoth ? " and " : " or "); }
 
-/** Reads an optional PDF from a file input. cb(null) when no file was chosen. */
+/** Reads an optional quote or receipt (PDF or photo) from a file input. cb(null) when no file was chosen. */
 function readPdf(input, cb, fail){
   var file = input.files && input.files[0];
   if (!file) return cb(null);
-  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return fail("The supplier quote must be a PDF.");
-  if (file.size > MAX_MB * 1024 * 1024) return fail("The quote PDF is too big. Keep it under " + MAX_MB + " MB.");
+  var ext = (file.name.match(/\.([a-z0-9]+)$/i) || [,""])[1].toLowerCase();
+  var types = { pdf:"application/pdf", jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", heic:"image/heic", heif:"image/heif", webp:"image/webp" };
+  var type = types[ext] || file.type;
+  if (!/^(application\/pdf|image\/(jpeg|png|heic|heif|webp))$/.test(type)) return fail("Attach the quote or receipt as a PDF or a photo (JPG, PNG or HEIC).");
+  if (file.size > MAX_MB * 1024 * 1024) return fail("That file is too big. Keep it under " + MAX_MB + " MB.");
   var fr = new FileReader();
-  fr.onerror = function(){ fail("Couldn't read that PDF. Try again."); };
-  fr.onload = function(){ cb({ name: file.name, type: file.type, data: String(fr.result).split(",")[1] }); };
+  fr.onerror = function(){ fail("Couldn't read that file. Try again."); };
+  fr.onload = function(){ cb({ name: file.name, type: type, data: String(fr.result).split(",")[1] }); };
   fr.readAsDataURL(file);
 }
 
@@ -299,7 +302,7 @@ function details(r){
   add("Type", r.type);
   add("Budget", r.budget);
   add("Payment terms", r.terms);
-  add("Supplier quote", /^https:\/\/\S+$/.test(r.quote) ? h("a", {href:r.quote, target:"_blank", rel:"noopener", text:"Open quote (PDF)"}) : "None attached");
+  add("Quote or receipt", /^https:\/\/\S+$/.test(r.quote) ? h("a", {href:r.quote, target:"_blank", rel:"noopener", text:"Open quote or receipt"}) : "None attached");
   if (r.emergency) add("Emergency", "Yes. A director approved by phone first.");
   add("Why this route", r.why);
   add("HOD sign-off", r.hodSign);
@@ -362,11 +365,11 @@ function signPanel(r, focus, done){
 
 function replyPanel(r, focusIt){
   var answer = h("textarea", {id:"answer", maxlength:"1000", rows:"3", placeholder:"Your answer"});
-  var file = h("input", {type:"file", accept:"application/pdf,.pdf"});
+  var file = h("input", {type:"file", accept:"application/pdf,.pdf,image/jpeg,image/png,image/heic,image/heif,image/webp,.jpg,.jpeg,.png,.heic,.heif,.webp"});
   var err = h("div", {class:"err", role:"alert"});
   var send = h("button", {class:"primary", type:"button", onclick:function(){
     err.textContent = "";
-    if (!answer.value.trim() && !(file.files && file.files[0])){ err.textContent = "Write your answer or attach the quote."; answer.focus(); return; }
+    if (!answer.value.trim() && !(file.files && file.files[0])){ err.textContent = "Write your answer or attach the quote or receipt."; answer.focus(); return; }
     send.disabled = true; send.textContent = "Sending…";
     var fail = function(m){ err.textContent = m; send.disabled = false; send.textContent = "Send answer"; };
     readPdf(file, function(pdf){
@@ -378,7 +381,7 @@ function replyPanel(r, focusIt){
   if (focusIt) setTimeout(function(){ answer.focus(); }, 0);
   return h("div", {class:"panel"},
     h("label", null, "Your answer", answer),
-    h("label", null, "Supplier quote ", h("small", {text:"Optional. Attach it as a PDF if they asked for it."}), file),
+    h("label", null, "Quote or receipt ", h("small", {text:"Optional. A PDF or a photo, if they asked for it."}), file),
     err, h("div", {class:"actions"}, send));
 }
 
@@ -494,7 +497,7 @@ function approvalCard(r){
   if (facts.childNodes.length) card.appendChild(facts);
   if (r.emergency) card.appendChild(h("div", {class:"note", style:"margin:0", text:"Emergency: a director approved this by phone first."}));
   if (r.question) card.appendChild(h("div", {class:"q"}, h("b", {text:"Question from " + r.askedBy}), h("br"), r.question));
-  if (/^https:\/\/\S+$/.test(r.quote)) card.appendChild(h("a", {href:r.quote, target:"_blank", rel:"noopener", style:"font-size:14px;font-weight:700;color:var(--red)", text:"Open supplier quote (PDF)"}));
+  if (/^https:\/\/\S+$/.test(r.quote)) card.appendChild(h("a", {href:r.quote, target:"_blank", rel:"noopener", style:"font-size:14px;font-weight:700;color:var(--red)", text:"Open quote or receipt"}));
   card.appendChild(toggle);
   card.appendChild(signPanel(r, "", function(fresh, msg){
     BOOT.waiting = BOOT.waiting.filter(function(x){ return x.ref !== r.ref; });
@@ -518,7 +521,7 @@ function approvalCard(r){
 /* ---------- the form ---------- */
 function formSection(){
   app.appendChild(h("h1", {text:"Submit a cost for approval"}));
-  app.appendChild(h("p", {class:"lede", text:"Do this before you place the order or book the freelancer. All amounts exclude VAT."}));
+  app.appendChild(h("p", {class:"lede", text:"Do this before you place the order or book the freelancer, or straight after if you already paid on the business card (a team lunch, say). All amounts exclude VAT."}));
   if (!BOOT.ready){ app.appendChild(h("div", {class:"note", text:"Approvers aren't set up yet. Ask the admin to fill in the Approvers tab."})); }
 
   var sel = function(id, opts){ return h("select", {id:id}, opts.map(function(o){ return h("option", {value:o[0]}, o[1]); })); };
@@ -529,15 +532,16 @@ function formSection(){
     job: h("input", {type:"text", id:"job", maxlength:"60", autocomplete:"off"}),
     department: sel("department", [["", "Choose…"]].concat(BOOT.departments.map(function(d){ return [d, d]; }))),
     office: sel("office", [["Cape Town","Cape Town"],["Johannesburg","Johannesburg"]]),
-    kind: sel("kind", [["once","Once-off purchase or booking"],["recurring","Subscription or recurring contract"],["capital","Capital purchase or lease"]]),
+    kind: sel("kind", [["once","Once-off purchase or booking"],["recurring","Subscription or recurring contract"],["capital","Capital purchase or lease"],["welfare","Staff welfare (team lunch, drinks and the like)"]]),
     monthly: h("input", {type:"number", id:"monthly", min:"0", step:"0.01", inputmode:"decimal"}),
     months: h("input", {type:"number", id:"months", min:"1", step:"1", inputmode:"numeric"}),
     long12: h("input", {type:"checkbox", id:"long12"}),
     budget: sel("budget", [["budget","Yes, within the department budget"],["quote","Yes, inside an approved client quote"],["unbudgeted","No, unbudgeted or over the quoted line"]]),
     terms: sel("terms", [["standard","Standard: 30 days from statement"],["other","Different: deposit, prepayment or other"]]),
     termsNote: h("input", {type:"text", id:"termsNote", maxlength:"200", autocomplete:"off"}),
-    quote: h("input", {type:"file", id:"quote", accept:"application/pdf,.pdf"}),
-    emergency: h("input", {type:"checkbox", id:"emergency"})
+    quote: h("input", {type:"file", id:"quote", accept:"application/pdf,.pdf,image/jpeg,image/png,image/heic,image/heif,image/webp,.jpg,.jpeg,.png,.heic,.heif,.webp"}),
+    emergency: h("input", {type:"checkbox", id:"emergency"}),
+    card: h("input", {type:"checkbox", id:"card"})
   };
   var lAmount = h("label", null, "Amount, excl VAT (R)", f.amount);
   var lMonthly = h("label", {hidden:true}, "Monthly amount, excl VAT (R)", f.monthly);
@@ -551,7 +555,7 @@ function formSection(){
     return { supplier:f.supplier.value.trim(), amount:f.amount.value, what:f.what.value.trim(), job:f.job.value.trim(),
       department:f.department.value, office:f.office.value, kind:f.kind.value, monthly:f.monthly.value, months:f.months.value,
       long12:f.long12.checked, budget:f.budget.value, terms:f.terms.value, termsNote:f.termsNote.value.trim(),
-      emergency:f.emergency.checked };
+      emergency:f.emergency.checked, card:f.card.checked };
   }
   function preview(){
     var v = read(), r = route_(v, BOOT.ctx);
@@ -559,6 +563,12 @@ function formSection(){
     slip.textContent = "";
     if (!r.total){ slip.appendChild(document.createTextNode("Enter the amount to see who signs this off.")); return r; }
     slip.appendChild(h("b", {class:"big", text:R(r.total)}));
+    send.textContent = r.self ? "Record it" : "Send for approval";
+    if (r.self){
+      slip.appendChild(h("div", {class:"signs", text:"No sign-off needed: you can authorise this yourself. It's recorded as approved and goes to finance with the receipt."}));
+      slip.appendChild(h("ul", null, r.why.map(function(t){ return h("li", {text:t}); })));
+      return r;
+    }
     var parts = [];
     if (r.hod) parts.push(r.hods.map(nameOf).join(" or ") + " (head of department)");
     if (r.dirs === 1) parts.push(r.dirEmails.map(nameOf).join(" or ") + " (director)");
@@ -576,16 +586,19 @@ function formSection(){
     if (!v.job) return void (err.textContent = "Add the job number or cost centre.");
     if (BOOT.departments.length && !v.department) return void (err.textContent = "Choose your department.");
     if (v.terms === "other" && !v.termsNote) return void (err.textContent = "Say what payment terms the supplier wants.");
+    if (v.card && !(f.quote.files && f.quote.files[0])) return void (err.textContent = "Attach the receipt. It's needed when you paid on the business card.");
     if (r.error) return void (err.textContent = r.error);
     send.disabled = true; send.textContent = "Sending…";
-    var fail = function(m){ err.textContent = m; send.disabled = false; send.textContent = "Send for approval"; };
+    var fail = function(m){ err.textContent = m; send.disabled = false; send.textContent = r.self ? "Record it" : "Send for approval"; };
     readPdf(f.quote, function(pdf){
       v.quoteFile = pdf;
       staff("submit", { form: v }).then(function(res){
         app.textContent = "";
-        app.appendChild(h("div", {class:"note ok"}, h("b", {text:"Sent for approval. "}),
+        if (res.selfAuthorised) app.appendChild(h("div", {class:"note ok"}, h("b", {text:"Recorded and approved. "}),
+          "Reference " + res.ref + ". Finance has it with the receipt, and you've been copied."));
+        else app.appendChild(h("div", {class:"note ok"}, h("b", {text:"Sent for approval. "}),
           "Reference " + res.ref + ". " + res.waitingOn.join(" and ") + (res.waitingOn.length > 1 ? " have" : " has") + " been emailed, and you'll get a copy. " +
-          "If they need more information you'll get an email you can reply to. Don't place the order until it's approved."));
+          "If they need more information you'll get an email you can reply to." + (v.card ? "" : " Don't place the order until it's approved.")));
         app.appendChild(h("div", {class:"actions"}, h("button", {type:"button", onclick:function(){ TAB = "submit"; loadStaff(); }}, "Submit another")));
       }, function(e){ fail(clean(e)); });
     }, fail);
@@ -596,7 +609,8 @@ function formSection(){
     h("div", {class:"two"}, h("label", null, "Job number or cost centre", f.job), h("label", null, "Your department", f.department)),
     h("div", {class:"two"}, h("label", null, "Is it budgeted?", f.budget), h("label", null, "Office", f.office)),
     h("div", {class:"two"}, h("label", null, "Payment terms", f.terms), lTerms),
-    h("label", null, "Supplier quote ", h("small", {text:"Optional. Attach it as a PDF, up to 10 MB."}), f.quote),
+    h("label", null, "Quote or receipt ", h("small", {text:"A PDF, or a photo of the slip (JPG, PNG or HEIC), up to 10 MB. Required if you paid on the business card."}), f.quote),
+    h("label", {class:"check"}, f.card, h("span", {text:"Already paid on the business card. Attach the receipt above."})),
     h("label", {class:"check"}, f.long12, h("span", {text:"This is a contract longer than 12 months"})),
     h("label", {class:"check"}, f.emergency, h("span", {text:"Emergency. A director already approved this by phone, and this is the written record."})),
     slip, err, h("div", {class:"actions"}, send));
