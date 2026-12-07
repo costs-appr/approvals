@@ -95,6 +95,7 @@ dd.hist{font-size:14px;white-space:pre-line}
 .card .panel{margin:0;padding:0;border:0}
 .card dl{margin:4px 0 0;font-size:14px}
 button.link{border:0;padding:0;background:none;color:var(--red);font:700 14px Arial,sans-serif;justify-self:start}
+.card .revoke{margin:0;padding:0;border:0;gap:10px}
 .empty{padding:28px 16px;text-align:center;color:var(--muted);border:1px dashed var(--line)}
 </style>
 </head>
@@ -179,6 +180,7 @@ function doAction(action, ref, text, file, ok, bad){
     .then(function(res){ if (res.ok) return res.view; throw new Error(res.error); });
   else if (action === "reply") p = staff("respond", { ref: ref, text: text, file: file });
   else if (action === "withdraw") p = staff("withdraw", { ref: ref, note: text });
+  else if (action === "revoke") p = staff("revoke", { ref: ref, note: text });
   else p = staff("decide", { ref: ref, decision: action, note: text });
   p.then(ok, function(e){ bad(clean(e)); });
 }
@@ -308,7 +310,7 @@ function details(r){
   add("HOD sign-off", r.hodSign);
   if (r.dirSigns.length) add("Director sign-off", r.dirSigns.join("; "));
   if (r.waitingOn.length) add("Waiting on", waitText(r));
-  if (r.reason) add("Decline reason", r.reason);
+  if (r.reason) add(r.reversed ? "Approval reversed" : "Decline reason", r.reason);
   if (r.history.length) add("History", r.history.join("\n"), "hist");
   return dl;
 }
@@ -322,9 +324,12 @@ function showReview(r, flash){
   if (r.question) app.appendChild(h("div", {class:"q"}, h("b", {text:"Question from " + r.askedBy}), h("br"), r.question));
   if (r.canSign) app.appendChild(signPanel(r, focus));
   if (r.canReply) app.appendChild(replyPanel(r, focus === "reply"));
-  if (BOOT.act && !flash && !r.canSign && !r.canReply && !r.canWithdraw)
+  var revokeFirst = r.canRevoke && !r.canSign && focus === "decline";
+  if (BOOT.act && !flash && !r.canSign && !r.canReply && !r.canWithdraw && !r.canRevoke)
     app.appendChild(h("div", {class:"note", text:"This request is " + r.status.toLowerCase() + ". There's nothing for you to do on it right now."}));
+  if (revokeFirst) app.appendChild(revokePanel(r, true));
   app.appendChild(details(r));
+  if (r.canRevoke && !r.canSign && !revokeFirst) app.appendChild(revokePanel(r, false));
   if (r.canWithdraw) app.appendChild(withdrawPanel(r, focus === "withdraw"));
   if (!BOOT.act) app.appendChild(h("div", {class:"actions"}, h("a", {class:"btn", href:home() + (TAB === "approve" ? "#approvals" : TAB === "mine" ? "#mine" : ""), text:"Back to cost approvals"})));
 }
@@ -398,6 +403,35 @@ function withdrawPanel(r, armedNow){
   return h("div", null, err, h("div", {class:"actions"}, b));
 }
 
+/** Change an approval to declined. Open to anyone who signed it, and directors once it's approved. A reason is required. */
+function revokePanel(r, open, done){
+  var wrap = h("div", {class:"panel revoke"});
+  var reason = h("textarea", {maxlength:"1000", rows:"2", placeholder:"Why are you reversing the approval?"});
+  var err = h("div", {class:"err", role:"alert"});
+  var armed = false;
+  var b = h("button", {class:"primary", type:"button", onclick:function(){
+    err.textContent = "";
+    if (!reason.value.trim()){ err.textContent = "Add a short reason first. It goes to " + r.by + (r.status === "Approved" ? " and accounts." : "."); reason.focus(); return; }
+    if (!armed){ armed = true; b.textContent = "Yes, change it to declined"; return; }
+    b.disabled = true; b.textContent = "Saving…";
+    doAction("revoke", r.ref, reason.value, null, function(fresh){
+      var msg = ["bad", "Changed to declined. " + fresh.by + (r.status === "Approved" ? " and accounts have" : " has") + " been emailed your reason" + (r.status === "Approved" ? ", with a note not to pay it." : ".")];
+      (done || showReview)(fresh, msg);
+    }, function(e){ err.textContent = clean(e); b.disabled = false; armed = false; b.textContent = "Change to declined"; });
+  }}, "Change to declined");
+  var body = h("div", {style:"display:grid;gap:12px", hidden: !open},
+    h("label", null, "Reason for reversing ", h("small", {text: r.status === "Approved"
+      ? "It becomes Declined. " + r.by + " and accounts are told not to go ahead or pay it, and anyone else who signed is told too."
+      : "It becomes Declined and stops here. " + r.by + " and the other approvers are told."}), reason),
+    err, h("div", {class:"actions"}, b));
+  var head = h("button", {class:"link", type:"button", "aria-expanded": String(!!open), onclick:function(){
+    body.hidden = !body.hidden; head.setAttribute("aria-expanded", String(!body.hidden)); if (!body.hidden) reason.focus();
+  }}, r.status === "Approved" ? "Changed your mind? Change this approval to declined" : "Changed your mind? Withdraw your sign-off and decline it");
+  wrap.appendChild(head); wrap.appendChild(body);
+  if (open) setTimeout(function(){ reason.focus(); }, 0);
+  return wrap;
+}
+
 /* ---------- home: tabs for approvers ---------- */
 var TAB = "";
 function lc(e){ return String(e || "").trim().toLowerCase(); }
@@ -465,11 +499,31 @@ function approvalsView(){
   app.appendChild(h("p", {class:"lede", text: items.length
     ? (items.length === 1 ? "1 request needs" : items.length + " requests need") + " your sign-off. Oldest first. The requester and anyone else involved get the usual emails when you act."
     : "Nothing is waiting on you right now."}));
-  if (!items.length){
-    app.appendChild(h("div", {class:"empty", text:"You're all caught up. New requests will appear here and in your email."}));
-    return;
-  }
+  if (!items.length) app.appendChild(h("div", {class:"empty", text:"You're all caught up. New requests will appear here and in your email."}));
   items.forEach(function(r){ app.appendChild(approvalCard(r)); });
+  decidedList();
+}
+
+/** Approved requests this person signed (or, for directors, any approved one) from the last 90 days, each with a way to reverse it. */
+function decidedList(){
+  var items = BOOT.decided || [];
+  if (!items.length) return;
+  app.appendChild(h("h2", {text:"Recently approved"}));
+  app.appendChild(h("p", {class:"lede", style:"margin-bottom:12px", text:"Last 90 days. If one shouldn't go ahead after all, change it to declined: the requester and accounts are told straight away."}));
+  items.forEach(function(r){
+    var card = h("div", {class:"card done"});
+    card.appendChild(h("div", {class:"top"}, h("span", null, h("b", {text:r.supplier}), " ", pill(r.status)), h("span", {class:"amt", text:r.total})));
+    card.appendChild(h("div", {class:"meta", text:[r.ref, r.by, r.decided ? "approved " + r.decided : "", r.department].filter(String).join(" · ")}));
+    if (r.what) card.appendChild(h("p", {class:"what", text:r.what}));
+    card.appendChild(h("a", {href:link(r.ref), class:"link", style:"font-size:14px;font-weight:700;color:var(--red)", text:"View request"}));
+    card.appendChild(revokePanel(r, false, function(fresh, msg){
+      BOOT.decided = BOOT.decided.filter(function(x){ return x.ref !== r.ref; });
+      card.replaceWith(h("div", {class:"card done bad"},
+        h("div", {class:"top"}, h("span", null, h("b", {text:r.supplier}), " ", pill(fresh.status)), h("span", {class:"amt", text:r.total})),
+        h("div", {class:"meta", text:r.ref + " · " + r.by}), h("div", {text:msg[1]})));
+    }));
+    app.appendChild(card);
+  });
 }
 
 function approvalCard(r){
