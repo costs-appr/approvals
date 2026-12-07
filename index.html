@@ -354,16 +354,20 @@ function signPanel(r, focus, done){
       }, function(e){ err.textContent = clean(e); btns.forEach(function(b){ b.disabled = false; }); });
     };
   };
+  var confirmIt = focus === "approve" && !done;
+  if (confirmIt) note.placeholder = "Anything the requester or finance should know (optional)";
   btns = [
-    h("button", {class: focus === "decline" || focus === "info" ? "" : "primary", type:"button", onclick:go("approve")}, done ? "Approve " + r.total : "Approve"),
-    h("button", {class: focus === "decline" ? "primary" : "", type:"button", onclick:go("decline")}, "Decline"),
+    h("button", {class: focus === "decline" || focus === "info" ? "" : "primary", type:"button", onclick:go("approve")},
+      confirmIt ? "Yes, approve " + r.total : done ? "Approve " + r.total : "Approve"),
+    h("button", {class: focus === "decline" ? "primary" : "", type:"button", onclick:go("decline")}, confirmIt ? "No, decline it" : "Decline"),
     h("button", {class: focus === "info" ? "primary" : "", type:"button", onclick:go("info")}, "Need more info")
   ];
   var panel = h("div", {class:"panel"},
-    h("label", null, focus === "decline" ? "Reason for declining" : focus === "info" ? "Your question" : "Note, reason or question ",
-      focus ? null : h("small", {text:"Optional to approve. Needed to decline or ask for more info."}), note),
+    confirmIt ? h("p", {style:"margin:0 0 6px;font-size:17px;font-weight:600", text:"Are you sure you want to approve " + r.total + " excl VAT to " + r.supplier + "?"}) : null,
+    confirmIt ? h("p", {style:"margin:0 0 14px;color:var(--muted)", text:"Nothing is recorded until you click “Yes, approve”. The full request is below if you want to check it first."}) : null,
+    h("label", null, focus === "decline" ? "Reason for declining" : focus === "info" ? "Your question" : confirmIt ? "Note " : "Note, reason or question ",
+      focus && !confirmIt ? null : h("small", {text: confirmIt ? "Optional. Needed if you decline or ask for more info." : "Optional to approve. Needed to decline or ask for more info."}), note),
     err, h("div", {class:"actions"}, btns));
-  if (focus === "approve") setTimeout(function(){ app.insertBefore(h("div", {class:"note", text:"Recording your approval…"}), app.firstChild); go("approve")(); }, 0);
   if (focus === "decline" || focus === "info") setTimeout(function(){ note.focus(); }, 0);
   return panel;
 }
